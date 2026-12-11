@@ -9,6 +9,9 @@
 <link href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&amp;family=Manrope:wght@400;500;600;700;800&amp;display=swap" rel="stylesheet">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 <style>
 :root{--y:#FFD93B;--k:#111;--line:#e6e3da;--mut:#6b6b66;--amb:#a06a00}
 *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
@@ -167,6 +170,10 @@ body.admin [data-b]:empty::before{content:"Додайте текст…";opacity
 .rv-a button{border:1px solid var(--line);background:#fff;border-radius:8px;padding:6px 10px;font-weight:700;font-size:.7rem}
 .rv-a .d{color:#c22;border-color:#e8b4b4}
 .rv-mine{display:inline-block;background:var(--y);border-radius:999px;padding:1px 8px;font-size:.6rem;font-weight:800;margin-left:6px;vertical-align:middle}
+.rv-ph{font-size:.74rem;font-weight:700;color:var(--amb);margin-top:4px}
+.rv-ck{display:flex;gap:8px;align-items:flex-start;font-size:.68rem;color:var(--mut);line-height:1.4}.rv-ck input{width:auto;margin-top:2px}
+.rv-bans{margin:0 0 12px;font-size:.72rem}.rv-bans>button{background:none;border:1px dashed var(--line);border-radius:10px;padding:6px 10px;font:700 .72rem Manrope,sans-serif}
+.rv-bl{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 2px;border-bottom:1px solid var(--line)}.rv-bl button{background:none;border:0;color:#b00020;font:700 .72rem Manrope,sans-serif}
 .rv-empty{color:var(--mut);font-size:.78rem;padding:6px 0}
 .rv-note{font-size:.65rem;color:var(--mut);margin-top:4px}
 .ra{display:flex;gap:8px;margin:-4px 0 14px;flex-wrap:wrap}
@@ -800,7 +807,7 @@ document.addEventListener('keydown',function(e){if(e.key==='Enter'&&e.target&&e.
 document.addEventListener('paste',function(e){var t=e.target;if(!(t.dataset&&t.dataset.b!==undefined))return;e.preventDefault();document.execCommand('insertText',false,(e.clipboardData||window.clipboardData).getData('text/plain'))});
 
 var target=null,taps=0,lastTap=0;
-function doLogin(){if(admin)return;dlg('Пароль адміністратора:',{input:'password'},function(p){if(hash(p)===(S.pw||hash('admin'))){admin=true;try{localStorage.setItem(SESS,'1')}catch(x){}render(true);toast('Ви в режимі адміна')}else toast('Невірний пароль')})}
+function doLogin(){if(admin)return;dlg('Пароль адміністратора:',{input:'password'},function(p){if(hash(p)===(S.pw||hash('admin'))){admin=true;try{localStorage.setItem(SESS,'1')}catch(x){}render(true);toast('Ви в режимі адміна');fbAdminLogin()}else toast('Невірний пароль')})}
 /* прихований вхід: 5 швидких натискань на логотип у шапці */
 document.addEventListener('click',function(e){if(admin||!e.target.closest('.lg'))return;var n=Date.now();taps=(n-lastTap<1500)?taps+1:1;lastTap=n;if(taps>=5){taps=0;doLogin()}});
 function newPlace(){var o=function(t){return {img:'',title:t,text:'Опис.'}};return {id:'p'+Date.now(),lat:47.8388+(Math.random()-.5)*.02,lng:35.1396+(Math.random()-.5)*.02,cat:'arch',title:'Нова зупинка',tag:'Підпис',addr:'Адреса або район',img:'',intro:'Короткий опис зупинки.',pairs:[{was:o('Було · ілюстрація'),now:o('Стало · ілюстрація')}],m:{opis:'Текст.',history:'',arch:'',today:'',facts:'',culture:'',res:''},about:''}}
@@ -810,7 +817,7 @@ document.addEventListener('click',function(e){
  var a=b.dataset.act,i=+b.dataset.i;
  if(a==='img'){target=b.dataset.p;$('#file').value='';$('#file').click()}
  else if(a==='login'){doLogin()}
- else if(a==='logout'){admin=false;try{localStorage.removeItem(SESS)}catch(x){}render(true)}
+ else if(a==='logout'){admin=false;if(FB&&FB.aauth)FB.aauth.signOut();try{localStorage.removeItem(SESS)}catch(x){}render(true)}
  else if(a==='add'){var np=newPlace();S.places.push(np);save();location.hash='#/p/'+np.id}
  else if(a==='del'){dlg('Видалити цю зупинку?',{},function(){var did=S.places[i].id;S.places.splice(i,1);D.routes.forEach(function(r){r.stops=r.stops.filter(function(x){return x!==did})});save();location.hash='#/'})}
  else if(a==='up'){if(i>0){swap(i,i-1);save();render(true);toast('Переміщено вгору')}}
@@ -881,11 +888,11 @@ function exportSite(){
  лише через revLoad/revSave, щоб згодом легко замінити на сервер. */
 var REVK='zp2_rev',TOKK='zp2_tok',NAMEK='zp2_name',REVMEM={},TOKMEM='',EDIT=null;
 var RT={
-uk:{title:'Відгуки',empty:'Поки немає відгуків. Будьте першим!',name:'Ваше ім’я',text:'Ваш відгук',send:'Опублікувати',edit:'Змінити',del:'Видалити',delA:'Видалити (адмін)',save:'Зберегти',cancel:'Скасувати',edited:'змінено',mine:'Ваш',askDel:'Видалити цей відгук?',needName:'Введіть ім’я (щонайменше 2 символи)',needText:'Напишіть відгук (щонайменше 3 символи)',added:'Відгук додано',saved:'Відгук оновлено',deleted:'Відгук видалено',fail:'Не вдалося зберегти відгук у браузері',note:'Змінити відгук може лише його автор, видалити — автор або адміністратор.'}};
-function rt(k){return (RT[LANG]||RT.uk)[k]}
+uk:{title:'Відгуки',empty:'Поки немає відгуків. Будьте першим!',name:'Ваше ім’я',text:'Ваш відгук',send:'Опублікувати',edit:'Змінити',del:'Видалити',delA:'Видалити (адмін)',save:'Зберегти',cancel:'Скасувати',edited:'змінено',mine:'Ваш',askDel:'Видалити цей відгук?',needName:'Введіть ім’я (щонайменше 2 символи)',needText:'Напишіть відгук (щонайменше 3 символи)',added:'Відгук додано',saved:'Відгук оновлено',deleted:'Відгук видалено',fail:'Не вдалося зберегти відгук у браузері',note:'Змінити відгук може лише його автор, видалити — автор або адміністратор.',phone:'Ваш номер телефону (+380…)',needPhone:'Введіть коректний номер телефону, наприклад +380501234567',agree:'Погоджуюсь, що номер побачить лише модератор і він не буде опублікований.',needAgree:'Потрібна згода на обробку номера',note2:'Номер потрібен лише для модерації: його бачить тільки адміністратор. Змінити відгук може автор, видалити — автор або адміністратор.',banned:'Не вдалося опублікувати. Можливо, цей номер заблоковано.',ban:'Заблокувати номер',askBan:'Заблокувати номер {p} і видалити всі його відгуки?',banned2:'Номер заблоковано, відгуки видалено',bansT:'Заблоковані номери',unban:'Розблокувати',noPhone:'Номер не знайдено',fbPass:'Пароль Firebase-адміністратора (для модерації відгуків):',fbOk:'Модерацію відгуків увімкнено',fbBad:'Невірний пароль Firebase',noBans:'Список порожній'}};
+function rt(k){var v=(RT[LANG]||RT.uk)[k];return v===undefined?RT.uk[k]:v}
 function revLoad(){try{var o=JSON.parse(localStorage.getItem(REVK)||'null');if(o&&typeof o==='object'&&!Array.isArray(o))return o}catch(e){}return REVMEM}
 function revSave(o){REVMEM=o;try{localStorage.setItem(REVK,JSON.stringify(o));return true}catch(e){return false}}
-function revItems(pid){var a=revLoad()[pid];return Array.isArray(a)?a:[]}
+function revItems(pid){var a=FB?REVMEM[pid]:revLoad()[pid];return Array.isArray(a)?a:[]}
 /* приватний ключ цього пристрою: лише його власник може змінювати свої відгуки */
 function myOwner(){
  var t='';try{t=localStorage.getItem(TOKK)||''}catch(e){}
@@ -897,48 +904,156 @@ function myOwner(){
 function cleanName(s){return String(s||'').replace(/\s+/g,' ').trim().slice(0,40)}
 function cleanText(s){return String(s||'').replace(/\r/g,'').replace(/[ \t]+/g,' ').replace(/\n{3,}/g,'\n\n').trim().slice(0,1000)}
 function fmtDT(ts){var lc='uk-UA';LANGS.forEach(function(x){if(x[0]===LANG)lc=x[2]});try{return new Date(ts).toLocaleString(lc,{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'})}catch(e){return new Date(ts).toISOString()}}
+/* ====== СПІЛЬНІ ВІДГУКИ (Firebase Firestore) ======
+   Заповніть FB_CONFIG (Firebase Console → Project settings → Your apps → Web) та FB_ADMIN_EMAIL.
+   Поки FB_CONFIG порожній, відгуки працюють по-старому — лише в браузері відвідувача. */
+var FB_CONFIG={apiKey:'AIzaSyC2pbV3G_gP4GrEIX1QpX4oeV-ZXcMcHuk',authDomain:'vidguk-44bdd.firebaseapp.com',projectId:'vidguk-44bdd',appId:'1:942888711628:web:f9578a033ec0fc2a8e5969'};
+var FB_ADMIN_EMAIL='gghoul353@gmail.com';
+var FB=null,REVW={pid:null,un:null,pun:null,bun:null},PRIV={},BANS=[],BANSHOW=false;
+function noop(){}
+function fbInit(){
+ if(FB||!(FB_CONFIG&&FB_CONFIG.projectId&&window.firebase))return;
+ try{
+  FB={uid:null,adminOk:false};
+  var app=firebase.initializeApp(FB_CONFIG);
+  FB.db=app.firestore();FB.auth=app.auth();
+  FB.auth.onAuthStateChanged(function(u){if(u){FB.uid=u.uid;var bx=$('#revbox');if(bx)revRefresh(bx.dataset.pid)}});
+  FB.auth.signInAnonymously().catch(noop);
+  /* окремий екземпляр для адміна, щоб вхід адміна не міняв «власника» відгуків на цьому пристрої */
+  var app2=firebase.initializeApp(FB_CONFIG,'admin');
+  FB.adb=app2.firestore();FB.aauth=app2.auth();
+  FB.aauth.onAuthStateChanged(function(u){FB.adminOk=!!(u&&!u.isAnonymous);admWatch(REVW.pid);var bx=$('#revbox');if(bx)revRefresh(bx.dataset.pid)});
+ }catch(e){FB=null}
+}
+function fbAdminLogin(){
+ if(!FB||!FB_ADMIN_EMAIL||FB.aauth.currentUser)return;
+ dlg(rt('fbPass'),{input:'password'},function(p){FB.aauth.signInWithEmailAndPassword(FB_ADMIN_EMAIL,p).then(function(){toast(rt('fbOk'))}).catch(function(){toast(rt('fbBad'))})});
+}
+function admOK(){return admin&&(!FB||FB.adminOk)}
+function isMine(r){return FB?!!(FB.uid&&r.uid===FB.uid):r.owner===myOwner()}
+function revUnwatch(){if(REVW.un){REVW.un();REVW.un=null}}
+function admUnwatch(){if(REVW.pun){REVW.pun();REVW.pun=null}if(REVW.bun){REVW.bun();REVW.bun=null}PRIV={};BANS=[]}
+function revWatch(pid){
+ if(!FB||(REVW.pid===pid&&REVW.un))return;
+ revUnwatch();REVW.pid=pid;
+ REVW.un=FB.db.collection('reviews').where('pid','==',pid).onSnapshot(function(s){
+  REVMEM[pid]=s.docs.map(function(d){var x=d.data();x.id=d.id;return x});
+  var bx=$('#revbox');if(bx&&bx.dataset.pid===pid)revRefresh(pid)
+ },noop);
+ admWatch(pid);
+}
+function admWatch(pid){
+ admUnwatch();
+ if(!(FB&&FB.adminOk&&pid))return;
+ REVW.pun=FB.adb.collection('reviewsPrivate').where('pid','==',pid).onSnapshot(function(s){PRIV={};s.docs.forEach(function(d){PRIV[d.id]=d.data().phone});var bx=$('#revbox');if(bx&&bx.dataset.pid===pid)revRefresh(pid)},noop);
+ REVW.bun=FB.adb.collection('bans').onSnapshot(function(s){BANS=s.docs.map(function(d){return d.id});var bx=$('#revbox');if(bx&&bx.dataset.pid===pid)revRefresh(pid)},noop);
+}
+function normPhone(s){
+ s=String(s||'').replace(/[\s\-().]/g,'');
+ if(/^0\d{9}$/.test(s))s='+38'+s;
+ else if(/^380\d{9}$/.test(s))s='+'+s;
+ else if(/^00[1-9]/.test(s))s='+'+s.slice(2);
+ return /^\+[1-9]\d{7,14}$/.test(s)?s:'';
+}
+fbInit();
+
 function revListHTML(pid){
- var me=myOwner(),items=revItems(pid).slice().sort(function(a,b){return b.ts-a.ts});
+ var items=revItems(pid).slice().sort(function(a,b){return b.ts-a.ts});
  if(!items.length)return '<div class="rv-empty">'+esc(rt('empty'))+'</div>';
  return items.map(function(r){
-  var mine=r.owner===me,ed=(EDIT===r.id&&mine),body,acts='';
+  var mine=isMine(r),ed=(EDIT===r.id&&mine),body,acts='',ph='';
+  if(FB&&admOK())ph='<div class="rv-ph">📞 '+esc(PRIV[r.id]||'—')+'</div>';
   if(ed){body='<textarea class="rv-ta" id="rv-etext" maxlength="1000">'+esc(r.text)+'</textarea><div class="rv-row"><button class="b y" data-rv="esave" data-id="'+esc(r.id)+'">'+esc(rt('save'))+'</button><button class="b g" data-rv="ecancel">'+esc(rt('cancel'))+'</button></div>'}
   else{body='<div class="rv-t">'+esc(r.text)+'</div>';
    if(mine)acts+='<button data-rv="edit" data-id="'+esc(r.id)+'">'+esc(rt('edit'))+'</button>';
-   if(mine||admin)acts+='<button class="d" data-rv="del" data-id="'+esc(r.id)+'">'+esc(mine?rt('del'):rt('delA'))+'</button>';
+   if(mine||admOK())acts+='<button class="d" data-rv="del" data-id="'+esc(r.id)+'">'+esc(mine?rt('del'):rt('delA'))+'</button>';
+   if(FB&&admOK()&&PRIV[r.id])acts+='<button class="d" data-rv="ban" data-id="'+esc(r.id)+'">'+esc(rt('ban'))+'</button>';
    if(acts)acts='<div class="rv-a">'+acts+'</div>'}
-  return '<div class="rv-i"><div class="rv-h"><b>'+esc(r.name)+(mine?'<span class="rv-mine">'+esc(rt('mine'))+'</span>':'')+'</b><span>'+esc(fmtDT(r.ts))+(r.upd?' · '+esc(rt('edited'))+' '+esc(fmtDT(r.upd)):'')+'</span></div>'+body+acts+'</div>';
+  return '<div class="rv-i"><div class="rv-h"><b>'+esc(r.name)+(mine?'<span class="rv-mine">'+esc(rt('mine'))+'</span>':'')+'</b><span>'+esc(fmtDT(r.ts))+(r.upd?' · '+esc(rt('edited'))+' '+esc(fmtDT(r.upd)):'')+'</span></div>'+ph+body+acts+'</div>';
  }).join('');
+}
+function bansHTML(){
+ if(!(FB&&admOK()))return '';
+ var l='';
+ if(BANSHOW)l=BANS.length?BANS.map(function(p){return '<div class="rv-bl"><span>'+esc(p)+'</span><button data-rv="unban" data-id="'+esc(p)+'">'+esc(rt('unban'))+'</button></div>'}).join(''):'<div class="rv-empty">'+esc(rt('noBans'))+'</div>';
+ return '<div class="rv-bans"><button data-rv="bans">'+esc(rt('bansT'))+' ('+BANS.length+')</button>'+l+'</div>';
 }
 function reviewsHTML(pid){
  var nm='';try{nm=localStorage.getItem(NAMEK)||''}catch(e){}
+ if(FB)revWatch(pid);
+ var phoneF=FB?'<input id="rv-phone" type="tel" inputmode="tel" autocomplete="tel" maxlength="20" placeholder="'+esc(rt('phone'))+'"><label class="rv-ck"><input type="checkbox" id="rv-agree"><span>'+esc(rt('agree'))+'</span></label>':'';
  return '<div class="rv" id="revbox" data-pid="'+esc(pid)+'"><h2>'+esc(rt('title'))+' <span id="rvcount" style="color:var(--mut);font-size:.8em">'+revItems(pid).length+'</span></h2>'+
- '<div class="rv-form"><input id="rv-name" maxlength="40" autocomplete="nickname" placeholder="'+esc(rt('name'))+'" value="'+esc(nm)+'"><textarea id="rv-text" maxlength="1000" placeholder="'+esc(rt('text'))+'"></textarea><button class="b y" data-rv="send">'+esc(rt('send'))+'</button><div class="rv-note" style="margin:0">'+esc(rt('note'))+'</div></div>'+
- '<div id="rvlist">'+revListHTML(pid)+'</div></div>';
+ '<div class="rv-form"><input id="rv-name" maxlength="40" autocomplete="nickname" placeholder="'+esc(rt('name'))+'" value="'+esc(nm)+'"><textarea id="rv-text" maxlength="1000" placeholder="'+esc(rt('text'))+'"></textarea>'+phoneF+'<button class="b y" data-rv="send">'+esc(rt('send'))+'</button><div class="rv-note" style="margin:0">'+esc(rt(FB?'note2':'note'))+'</div></div>'+
+ '<div id="rvbans">'+bansHTML()+'</div><div id="rvlist">'+revListHTML(pid)+'</div></div>';
 }
-function revRefresh(pid){var l=$('#rvlist'),c=$('#rvcount');if(l)l.innerHTML=revListHTML(pid);if(c)c.textContent=revItems(pid).length}
+function revRefresh(pid){var l=$('#rvlist'),c=$('#rvcount'),bn=$('#rvbans');if(l)l.innerHTML=revListHTML(pid);if(c)c.textContent=revItems(pid).length;if(bn)bn.innerHTML=bansHTML()}
 function revFind(o,pid,id){var a=o[pid]||[];for(var k=0;k<a.length;k++)if(a[k].id===id)return a[k];return null}
 function revSend(pid){
  var nm=cleanName(($('#rv-name')||{}).value),tx=cleanText(($('#rv-text')||{}).value);
  if(nm.length<2){toast(rt('needName'));var n=$('#rv-name');if(n)n.focus();return}
  if(tx.length<3){toast(rt('needText'));var t=$('#rv-text');if(t)t.focus();return}
+ if(FB){
+  var ph=normPhone(($('#rv-phone')||{}).value);
+  if(!ph){toast(rt('needPhone'));var pf=$('#rv-phone');if(pf)pf.focus();return}
+  if(!($('#rv-agree')||{}).checked){toast(rt('needAgree'));return}
+  if(!FB.uid){toast(rt('fail'));return}
+  var id=Date.now().toString(36)+Math.random().toString(36).slice(2,6),ts=Date.now(),bt=FB.db.batch();
+  bt.set(FB.db.collection('reviewsPrivate').doc(id),{pid:pid,phone:ph,uid:FB.uid,ts:ts});
+  bt.set(FB.db.collection('reviews').doc(id),{pid:pid,name:nm,text:tx,ts:ts,uid:FB.uid});
+  bt.commit().then(function(){
+   try{localStorage.setItem(NAMEK,nm)}catch(e){}
+   var tb=$('#rv-text');if(tb)tb.value='';toast(rt('added'));pgAdd('rev','r'+Date.now());
+  }).catch(function(e){toast(e&&e.code==='permission-denied'?rt('banned'):rt('fail'))});
+  return;
+ }
  var o=revLoad();o[pid]=(o[pid]||[]).concat([{id:Date.now().toString(36)+Math.random().toString(36).slice(2,6),name:nm,text:tx,ts:Date.now(),owner:myOwner()}]);
  var ok=revSave(o);try{localStorage.setItem(NAMEK,nm)}catch(e){}
  $('#rv-text').value='';revRefresh(pid);toast(ok?rt('added'):rt('fail'));
  if(ok)pgAdd('rev','r'+Date.now());
 }
 function revEditSave(pid,id){
+ var tx=cleanText(($('#rv-etext')||{}).value);
+ if(FB){
+  var r0=revFind(REVMEM,pid,id);if(!r0||!isMine(r0))return;
+  if(tx.length<3){toast(rt('needText'));return}
+  if(tx===r0.text){EDIT=null;revRefresh(pid);return}
+  FB.db.collection('reviews').doc(id).update({text:tx,upd:Date.now()}).then(function(){EDIT=null;toast(rt('saved'))}).catch(function(){toast(rt('fail'))});
+  return;
+ }
  var o=revLoad(),r=revFind(o,pid,id);if(!r||r.owner!==myOwner())return;
- var tx=cleanText(($('#rv-etext')||{}).value);if(tx.length<3){toast(rt('needText'));return}
+ if(tx.length<3){toast(rt('needText'));return}
  if(tx!==r.text){r.text=tx;r.upd=Date.now()}
  var ok=revSave(o);EDIT=null;revRefresh(pid);toast(ok?rt('saved'):rt('fail'));
 }
 function revDel(pid,id){
+ if(FB){
+  var r0=revFind(REVMEM,pid,id);if(!r0)return;
+  var mine=isMine(r0);if(!(mine||admOK()))return;
+  dlg(rt('askDel'),{},function(){
+   var d=mine?FB.db:FB.adb,bt=d.batch();
+   bt.delete(d.collection('reviews').doc(id));bt.delete(d.collection('reviewsPrivate').doc(id));
+   bt.commit().then(function(){if(EDIT===id)EDIT=null;toast(rt('deleted'))}).catch(function(){toast(rt('fail'))});
+  });
+  return;
+ }
  var o=revLoad(),r=revFind(o,pid,id);if(!r||!(r.owner===myOwner()||admin))return;
  dlg(rt('askDel'),{},function(){
   var o2=revLoad(),r2=revFind(o2,pid,id);if(!r2||!(r2.owner===myOwner()||admin))return;
   o2[pid]=o2[pid].filter(function(x){return x.id!==id});
   var ok=revSave(o2);if(EDIT===id)EDIT=null;revRefresh(pid);toast(ok?rt('deleted'):rt('fail'));
+ });
+}
+function revBan(id){
+ if(!(FB&&admOK()))return;
+ var ph=PRIV[id];if(!ph){toast(rt('noPhone'));return}
+ dlg(rt('askBan').replace('{p}',ph),{},function(){
+  FB.adb.collection('bans').doc(ph).set({ts:Date.now()}).then(function(){
+   return FB.adb.collection('reviewsPrivate').where('phone','==',ph).get();
+  }).then(function(s){
+   var bt=FB.adb.batch();
+   s.docs.forEach(function(d){bt.delete(d.ref);bt.delete(FB.adb.collection('reviews').doc(d.id))});
+   return bt.commit();
+  }).then(function(){toast(rt('banned2'))}).catch(function(){toast(rt('fail'))});
  });
 }
 document.addEventListener('click',function(e){
@@ -950,7 +1065,11 @@ document.addEventListener('click',function(e){
  else if(a==='ecancel'){EDIT=null;revRefresh(pid)}
  else if(a==='esave')revEditSave(pid,id);
  else if(a==='del')revDel(pid,id);
+ else if(a==='ban')revBan(id);
+ else if(a==='bans'){BANSHOW=!BANSHOW;revRefresh(pid)}
+ else if(a==='unban'&&FB&&admOK())FB.adb.collection('bans').doc(id).delete().catch(function(){toast(rt('fail'))});
 });
+
 window.addEventListener('hashchange',function(){EDIT=null});
 /* ---------- власні вікна замість prompt/confirm (у вбудованих переглядах вони заблоковані) ---------- */
 function dlg(msg,o,cb){
